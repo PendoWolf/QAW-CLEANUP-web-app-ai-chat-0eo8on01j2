@@ -7,8 +7,16 @@ const SUGGESTED_PROMPTS = [
   "Find a cheaper alternative to Paris in spring",
 ];
 
+// Pendo agent ID for the Tripwise Assistant, used by every trackAgent call.
+const PENDO_AGENT_ID = "rMa7M3Ksk9dQils2x5WhDfwPubQ";
+
 function newConversationId(): string {
   return crypto.randomUUID();
+}
+
+/** Reports an assistant interaction to Pendo Agent Analytics, if the Pendo agent is loaded. */
+function trackAgent(eventType: PendoAgentEventType, metadata: Omit<PendoAgentMetadata, "agentId">) {
+  window.pendo?.trackAgent?.(eventType, { agentId: PENDO_AGENT_ID, ...metadata });
 }
 
 /**
@@ -23,7 +31,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const send = async (text: string) => {
+  const send = async (text: string, suggestedPrompt = false) => {
     const prompt = text.trim();
     if (prompt === "" || thinking) return;
     const userMessage: ChatMessage = { id: crypto.randomUUID(), role: "user", content: prompt };
@@ -32,9 +40,21 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     setDraft("");
     setError(null);
     setThinking(true);
+    trackAgent("prompt", {
+      conversationId,
+      messageId: userMessage.id,
+      content: prompt,
+      suggestedPrompt,
+      fileUploaded: false,
+    });
     try {
       const reply = await sendAssistantMessage(conversationId, conversation);
       setMessages((current) => [...current, reply.message]);
+      trackAgent("agent_response", {
+        conversationId,
+        messageId: reply.message.id,
+        content: reply.message.content,
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -73,7 +93,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             Ask me anything about planning a trip.
             <div className="suggestions">
               {SUGGESTED_PROMPTS.map((prompt) => (
-                <button key={prompt} type="button" className="secondary" onClick={() => void send(prompt)}>
+                <button key={prompt} type="button" className="secondary" onClick={() => void send(prompt, true)}>
                   {prompt}
                 </button>
               ))}
